@@ -5,7 +5,6 @@ import android.content.Intent
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import com.example.testingbiometric.R
 import com.google.android.gms.location.LocationServices
 import kotlinx.coroutines.*
@@ -46,19 +45,18 @@ class LocationService : Service() {
         val notification = NotificationCompat.Builder(this, "location")
             .setContentTitle("Tracking location...")
             .setContentText("Waiting for location...")
-            .setSmallIcon(R.drawable.ic_launcher_background)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setOngoing(true)
             .build()
 
         startForeground(1, notification)
 
-        locationClient.getLocationUpdate(10_000L)
+        locationClient.getLocationUpdate(2000L)
             .catch { e ->
                 Log.e("LocationService", "Flow error", e) // logs full stacktrace
             }
             .onEach { loc ->
                 LocationRepository.updateLocation(loc.latitude, loc.longitude)
-                Log.d("LocationService", "Location: ${loc.latitude}, ${loc.longitude}")
             }
             .launchIn(serviceScope)
     }

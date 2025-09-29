@@ -5,6 +5,7 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricPrompt
 import androidx.fragment.app.FragmentActivity
+
 class BiometricAuthenticator (
     private var context: Context
 ){
@@ -12,7 +13,7 @@ class BiometricAuthenticator (
     private val biometricManager = BiometricManager.from(context)
     private lateinit var biometricPrompt: BiometricPrompt
     fun isBiometricAuthAvailable():BiometricAuthStatus{
-        return when (biometricManager.canAuthenticate(BIOMETRIC_STRONG)){
+        return when (biometricManager.canAuthenticate(BIOMETRIC_STRONG )){
             BiometricManager.BIOMETRIC_SUCCESS -> BiometricAuthStatus.READY
             BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE -> BiometricAuthStatus.NOT_AVAILABLE
             BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE -> BiometricAuthStatus.TEMPORARY_NOT_AVAILABLE
