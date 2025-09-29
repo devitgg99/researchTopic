@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.location.Address
+import android.location.Geocoder
 import android.media.Image
 import android.net.Uri
 import android.os.Bundle
@@ -23,6 +25,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -50,6 +53,7 @@ import com.google.zxing.integration.android.IntentIntegrator
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import java.util.EnumMap
+import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -67,7 +71,10 @@ class MainActivity : FragmentActivity() {
                 Log.e("MainActivity", "Location permission denied")
             }
         }
-    private var location by mutableStateOf("")
+    private var lat by mutableStateOf(0.0)
+    private var long by mutableStateOf(0.0)
+    private var scan by  mutableStateOf(false)
+
     var scannedResult by mutableStateOf<String?>(null)
     override fun onCreate(savedInstanceState: Bundle?) {
         biometricAuthenticator = BiometricAuthenticator(this)
@@ -75,73 +82,96 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             TestingBiometricTheme {
-                    val inputData = "John Doe\nCEO\nAcme Corporation\njohndoe@example.com"
-                    val qrCodeBitmap = generateQRCode(inputData)
-                    var imageUri by remember { mutableStateOf<Uri?>(null) }
-                    var scan by remember { mutableStateOf(false) }
+                var inputData by remember { mutableStateOf("") }
 
-                Column {
-                    qrCodeBitmap?.let { bitmap ->
-                        androidx.compose.foundation.Image(
-                            bitmap = bitmap.asImageBitmap(),
-                            contentDescription = "QR Code",
-                            modifier = Modifier
-                                .size(200.dp) // set QR size
-                                .padding(16.dp)
-                        )
-                    }
-//                    Button(onClick = { startQRCodeScanner() }) {
-//                        Text("Scan QR Code")
-//                    }
-                }
-                var message by remember { mutableStateOf("") }
+                val qrCodeBitmap = generateQRCode(inputData)
+
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .systemBarsPadding()
                         .padding(16.dp)
                 ) {
+                    OutlinedTextField(
+                        value = inputData,
+                        onValueChange = { inputData = it },
+                        label = { Text("Enter Data to generate QR code") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if(!inputData.isEmpty()){
+                    // --- QR Code Display ---
+                        qrCodeBitmap?.let { bitmap ->
+                            androidx.compose.foundation.Image(
+                                bitmap = bitmap.asImageBitmap(),
+                                contentDescription = "QR Code",
+                                modifier = Modifier
+                                    .size(200.dp)
+                                    .padding(16.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // --- Location Service Controls ---
                     Button(onClick = { checkPermissionsAndStart() }) {
                         Text("Start Location Service")
                     }
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Button(onClick = { stopLocationService() }) {
                         Text("Stop Location Service")
                     }
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(text = "Current Location: $location")
-                    BiometricScreen(
-                        biometricAuthenticator = biometricAuthenticator,
-                        fragmentActivity = fragmentActivity
-                    )
-                }
-                MyApp()
-
-                if (scan) {
-                    QrScannerScreen()
-                }
-
-                Column(modifier = Modifier.systemBarsPadding()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(text = "Current Location: ${lat} , ${long}")
+                    val geocoder = Geocoder(this@MainActivity, Locale.getDefault())
+                    val addresses = geocoder.getFromLocation(lat, long, 1)
+                    if (!addresses.isNullOrEmpty()) {
+                        val address: Address = addresses[0]
+                        address.getAddressLine(0) // Full address line
+                        Text(text = "Address: $address")
+                    } else {
+                        "Address not found"
+                    }
+                    // --- QR Scanner ---
                     Button(
                         onClick = { scan = true },
-                        modifier = Modifier.padding(16.dp)
+                        modifier = Modifier.padding(vertical = 8.dp)
                     ) {
                         Text("Scan QR Code")
                     }
-
-                    Button(onClick = { openGallery() }) {
+                    Button(
+                        onClick = { openGallery() },
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    ) {
                         Text("Pick QR from Gallery")
                     }
 
                     scannedResult?.let {
                         Text(
                             text = "QR Result: $it",
-                            modifier = Modifier.padding(16.dp)
+                            modifier = Modifier.padding(top = 16.dp)
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(24.dp))
+
+//                    // --- Biometric Authentication ---
+                    BiometricScreen(
+                        biometricAuthenticator = biometricAuthenticator,
+                        fragmentActivity = fragmentActivity
+                    )
+
+                    Spacer(modifier = Modifier.height(24.dp))
+
+                    // --- Extra Content (Your App) ---
+//                    MyApp()
                 }
 
+                // Separate scanner overlay
+                if (scan) {
+                    QrScannerScreen()
+                }
             }
+
         }
     }
     fun scanFromImageUri(context: Context, uri: Uri, onResult: (String?) -> Unit) {
@@ -270,14 +300,6 @@ class MainActivity : FragmentActivity() {
         }
         startService(intent)
     }
-
-    private fun startQRCodeScanner() {
-        val integrator = IntentIntegrator(this)
-        integrator.setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
-        integrator.setBeepEnabled(false)
-        integrator.setOrientationLocked(false)
-        integrator.initiateScan()
-    }
     private fun startCollectingLocation() {
         // Collect location only after permission granted
         lifecycleScope.launchWhenStarted {
@@ -285,183 +307,180 @@ class MainActivity : FragmentActivity() {
                 .catch { e -> Log.e("MainActivity", "Flow error: ${e.message}") }
                 .collectLatest { loc ->
                     loc?.let { (lat, long) ->
-                        location = "Lat: $lat, Long: $long"
+                        this@MainActivity.lat = lat
+                        this@MainActivity.long = long
                     }
                 }
         }
     }
-}
-
-@Composable
-fun MyApp() {
-    PinLockScreen(
-        correctPin = "1234",
-        onPinCorrect = { /* Navigate to home screen */ },
-        onPinIncorrect = { /* Show error snackbar/toast */ }
-    )
-}
-
-@Composable
-fun BiometricScreen(
-    biometricAuthenticator: BiometricAuthenticator,
-    fragmentActivity: FragmentActivity
-) {
-    var message by remember { mutableStateOf("Tap Authenticate") }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(text = message)
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Button(
-            onClick = {
-                biometricAuthenticator.promptBiometricAuth(
-                    title = "Biometric Authentication",
-                    subTitle = "Authenticate to continue",
-                    negativeButtonText = "Cancel",
-                    fragmentActivity = fragmentActivity,
-                    onSuccess = {
-                        message = "Authentication successful ✅"
-                    },
-                    onFailed = {
-                        message = "Authentication failed ❌"
-                    },
-                    onError = { _, errorMessage ->
-                        message = "Error: $errorMessage"
-                    }
-                )
-            }
-        ) {
-            Text("Authenticate")
-        }
-    }
-}
-
-
-@Composable
-fun QrScannerScreen() {
-    val context = LocalContext.current
-    var hasCameraPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    @Composable
+    fun MyApp() {
+        PinLockScreen(
+            correctPin = "1234",
+            onPinCorrect = { /* Navigate to home screen */ },
+            onPinIncorrect = { /* Show error snackbar/toast */ }
         )
     }
 
-    val launcher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        hasCameraPermission = isGranted
-        if (!isGranted) {
-            Toast.makeText(context, "Camera permission is required.", Toast.LENGTH_LONG).show()
-        }
-    }
+    @Composable
+    fun BiometricScreen(
+        biometricAuthenticator: BiometricAuthenticator,
+        fragmentActivity: FragmentActivity
+    ) {
+        var message by remember { mutableStateOf("Tap Authenticate") }
 
-    LaunchedEffect(key1 = Unit) {
-        if (!hasCameraPermission) {
-            launcher.launch(Manifest.permission.CAMERA)
-        }
-    }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(text = message)
 
-    if (hasCameraPermission) {
-        CameraPreview()
-    } else {
-        // You could show a message here asking for permission
-    }
-}
 
-@Composable
-fun CameraPreview() {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
-
-    AndroidView(
-        factory = { ctx ->
-            PreviewView(ctx).apply {
-                this.scaleType = PreviewView.ScaleType.FILL_CENTER
-            }
-        },
-        modifier = Modifier.fillMaxSize(),
-        update = { previewView ->
-            startCamera(context, lifecycleOwner, previewView, cameraExecutor) { qrCodeValue ->
-                Toast.makeText(context, "QR Code: $qrCodeValue", Toast.LENGTH_LONG).show()
+            Button(
+                onClick = {
+                    biometricAuthenticator.promptBiometricAuth(
+                        title = "Biometric Authentication",
+                        subTitle = "Authenticate to continue",
+                        negativeButtonText = "Cancel",
+                        fragmentActivity = fragmentActivity,
+                        onSuccess = {
+                            message = "Authentication successful ✅"
+                        },
+                        onFailed = {
+                            message = "Authentication failed ❌"
+                        },
+                        onError = { _, errorMessage ->
+                            message = "Error: $errorMessage"
+                        }
+                    )
+                }
+            ) {
+                Text("Authenticate")
             }
         }
-    )
+    }
 
-    // Clean up the executor when the composable leaves the screen
-    DisposableEffect(key1 = Unit) {
-        onDispose {
-            cameraExecutor.shutdown()
+
+    @Composable
+    fun QrScannerScreen() {
+        val context = LocalContext.current
+        var hasCameraPermission by remember {
+            mutableStateOf(
+                ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            )
         }
-    }
-}
 
-// The core camera and analyzer logic
-private fun startCamera(
-    context: Context,
-    lifecycleOwner: androidx.lifecycle.LifecycleOwner,
-    previewView: PreviewView,
-    cameraExecutor: ExecutorService,
-    onQrCodeScanned: (String) -> Unit
-) {
-    val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
-    val preview = Preview.Builder().build().also {
-        it.setSurfaceProvider(previewView.surfaceProvider)
-    }
-    cameraProviderFuture.addListener({
-        val cameraProvider = cameraProviderFuture.get()
-        val barcodeScanner = BarcodeScanning.getClient()
-
-        val imageAnalyzer = ImageAnalysis.Builder()
-            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-            .build()
-            .also {
-                it.setAnalyzer(cameraExecutor, BarcodeAnalyzer(barcodeScanner) { qrCodeValue ->
-                    // Callback to the composable when a QR code is found
-                    onQrCodeScanned(qrCodeValue)
-                    cameraProvider.unbindAll() // Stop the camera after a successful scan
-                })
+        val launcher = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { isGranted ->
+            hasCameraPermission = isGranted
+            if (!isGranted) {
+                Toast.makeText(context, "Camera permission is required.", Toast.LENGTH_LONG).show()
             }
-
-        val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
-        try {
-            cameraProvider.unbindAll()
-            cameraProvider.bindToLifecycle(lifecycleOwner, cameraSelector, preview, imageAnalyzer)
-        } catch (exc: Exception) {
-            Log.e("QrScanner", "Camera bind failed", exc)
         }
-    }, ContextCompat.getMainExecutor(context))
-}
-class BarcodeAnalyzer(
-    private val barcodeScanner: BarcodeScanner,
-    private val onBarcodeScanned: (String) -> Unit
-) : ImageAnalysis.Analyzer {
 
-    @androidx.camera.core.ExperimentalGetImage
-    override fun analyze(imageProxy: ImageProxy) {
-        val mediaImage: Image? = imageProxy.image
-        if (mediaImage != null) {
-            val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+        LaunchedEffect(key1 = Unit) {
+            if (!hasCameraPermission) {
+                launcher.launch(Manifest.permission.CAMERA)
+            }
+        }
 
-            barcodeScanner.process(inputImage)
-                .addOnSuccessListener { barcodes ->
-                    if (barcodes.isNotEmpty()) {
-                        val rawValue = barcodes.first().rawValue
-                        if (rawValue != null) {
-                            onBarcodeScanned(rawValue)
+        if (hasCameraPermission) {
+            CameraPreview()
+        } else {
+            // You could show a message here asking for permission
+        }
+    }
+
+    @Composable
+    fun CameraPreview() {
+        val context = LocalContext.current
+        val lifecycleOwner = LocalLifecycleOwner.current
+        val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+        AndroidView(
+            factory = { ctx ->
+                PreviewView(ctx).apply {
+                    this.scaleType = PreviewView.ScaleType.FILL_CENTER
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+            update = { previewView ->
+                startCamera(context, lifecycleOwner, previewView, cameraExecutor) { qrCodeValue ->
+                    Toast.makeText(context, "QR Code: $qrCodeValue", Toast.LENGTH_LONG).show()
+                    scan = false;
+                }
+            }
+        )
+        // Clean up the executor when the composable leaves the screen
+        DisposableEffect(key1 = Unit) {
+            onDispose {
+                cameraExecutor.shutdown()
+            }
+        }
+    }
+    // The core camera and analyzer logic
+    private fun startCamera(
+        context: Context,
+        lifecycleOwner: androidx.lifecycle.LifecycleOwner,
+        previewView: PreviewView,
+        cameraExecutor: ExecutorService,
+        onQrCodeScanned: (String) -> Unit
+    ) {
+        val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+        val preview = Preview.Builder().build().also {
+            it.setSurfaceProvider(previewView.surfaceProvider)
+        }
+        cameraProviderFuture.addListener({
+            val cameraProvider = cameraProviderFuture.get()
+            val barcodeScanner = BarcodeScanning.getClient()
+
+            val imageAnalyzer = ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
+                .also {
+                    it.setAnalyzer(cameraExecutor, BarcodeAnalyzer(barcodeScanner) { qrCodeValue ->
+                        // Callback to the composable when a QR code is found
+                        onQrCodeScanned(qrCodeValue)
+                        cameraProvider.unbindAll() // Stop the camera after a successful scan
+                    })
+                }
+
+            val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
+            try {
+                cameraProvider.unbindAll()
+                cameraProvider.bindToLifecycle(lifecycleOwner, cameraSelector, preview, imageAnalyzer)
+            } catch (exc: Exception) {
+                Log.e("QrScanner", "Camera bind failed", exc)
+            }
+        }, ContextCompat.getMainExecutor(context))
+    }
+    class BarcodeAnalyzer(
+        private val barcodeScanner: BarcodeScanner,
+        private val onBarcodeScanned: (String) -> Unit
+    ) : ImageAnalysis.Analyzer {
+
+        @androidx.camera.core.ExperimentalGetImage
+        override fun analyze(imageProxy: ImageProxy) {
+            val mediaImage: Image? = imageProxy.image
+            if (mediaImage != null) {
+                val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+
+                barcodeScanner.process(inputImage)
+                    .addOnSuccessListener { barcodes ->
+                        if (barcodes.isNotEmpty()) {
+                            val rawValue = barcodes.first().rawValue
+                            if (rawValue != null) {
+                                onBarcodeScanned(rawValue)
+                            }
                         }
                     }
-                }
-                .addOnFailureListener { }
-                .addOnCompleteListener {
-                    imageProxy.close()
-                }
+                    .addOnFailureListener { }
+                    .addOnCompleteListener {
+                        imageProxy.close()
+                    }
+            }
         }
     }
 }
